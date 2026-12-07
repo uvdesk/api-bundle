@@ -181,10 +181,7 @@ class Threads extends AbstractController
                 // Prepare attachments
                 $attachments = $entityManager->getRepository(CoreFrameworkBundleEntity\Attachment::class)->findByThread($thread);
 
-                $projectDir = $container->get('kernel')->getProjectDir();
-                $attachments = array_map(function ($attachment) use ($projectDir) {
-                    return str_replace('//', '/', $projectDir . "/public" . $attachment->getPath());
-                }, $attachments);
+                $attachments = array_map([$container->get('uvdesk.core.file_system.service'), 'getAttachmentAbsolutePath'], $attachments);
 
                 // Forward thread to users
                 try {

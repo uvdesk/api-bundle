@@ -7,6 +7,8 @@ use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\ResponseHeaderBag;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Serializer\Serializer;
 use Symfony\Component\Serializer\Encoder\XmlEncoder;
@@ -705,17 +707,7 @@ class Tickets extends AbstractController
             throw new NotFoundHttpException('Attachment Not Found');
         }
 
-        $path = $container->get('kernel')->getProjectDir() . "/public/" . $attachment->getPath();
-
-        $response = new Response();
-        $response->setStatusCode(200);
-
-        $response->headers->set('Content-type', $attachment->getContentType());
-        $response->headers->set('Content-Disposition', 'attachment; filename=' . $attachment->getName());
-        $response->sendHeaders();
-        $response->setContent(readfile($path));
-
-        return $response;
+        return $container->get('uvdesk.core.file_system.service')->createAttachmentResponse($attachment);
     }
 
     /**
@@ -724,7 +716,7 @@ class Tickets extends AbstractController
      * @param Request $request
      * @return void
      */
-    public function downloadZipAttachment(Request $request, EntityManagerInterface $entityManager)
+    public function downloadZipAttachment(Request $request, ContainerInterface $container, EntityManagerInterface $entityManager)
     {
         $threadId = $request->attributes->get('threadId');
         $attachmentRepository = $entityManager->getRepository(CoreFrameworkBundleEntity\Attachment::class);
@@ -735,25 +727,26 @@ class Tickets extends AbstractController
             throw new NotFoundHttpException('Page Not Found');
         }
 
-        $zipname = 'attachments/' . $threadId . '.zip';
+        $fileSystem = $container->get('uvdesk.core.file_system.service');
+        $zipname = tempnam(sys_get_temp_dir(), 'uvdesk_attachments_');
 
         $zip = new \ZipArchive;
-        $zip->open($zipname, \ZipArchive::CREATE);
+        $zip->open($zipname, \ZipArchive::OVERWRITE);
 
-        if (count($attachment)) {
-            foreach ($attachment as $attach) {
-                $zip->addFile(substr($attach->getPath(), 1));
+        foreach ($attachment as $attach) {
+            $filePath = $fileSystem->getAttachmentAbsolutePath($attach);
+
+            if (file_exists($filePath)) {
+                $zip->addFile($filePath, $attach->getName());
             }
         }
 
         $zip->close();
 
-        $response = new Response();
-        $response->setStatusCode(200);
-        $response->headers->set('Content-type', 'application/zip');
-        $response->headers->set('Content-Disposition', 'attachment; filename=' . $threadId . '.zip');
-        $response->sendHeaders();
-        $response->setContent(readfile($zipname));
+        $response = new BinaryFileResponse($zipname);
+        $response->headers->set('Content-Type', 'application/zip');
+        $response->setContentDisposition(ResponseHeaderBag::DISPOSITION_ATTACHMENT, (int) $threadId . '.zip');
+        $response->deleteFileAfterSend(true);
 
         return $response;
     }
