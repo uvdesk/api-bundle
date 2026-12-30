@@ -131,6 +131,10 @@ class Agents extends AbstractController
         $fullname = trim(implode(' ', [$params['firstName'], $params['lastName']]));
         $supportRole = $entityManager->getRepository(CoreBundleEntity\SupportRole::class)->findOneByCode($params['role']);
 
+        if (! $this->canManageRole($supportRole)) {
+            return $this->roleNotAllowedResponse();
+        }
+
         $user = $userService->createUserInstance($params['email'], $fullname, $supportRole, [
             'contact'     => $params['contactNumber'],
             'source'      => 'website',
@@ -249,6 +253,16 @@ class Agents extends AbstractController
                 'success' => false,
                 'message' => 'Agent not found.',
             ], 404);
+        }
+
+        $agentInstance = $user->getAgentInstance();
+        $requestedRole = $em->getRepository(CoreBundleEntity\SupportRole::class)->findOneByCode($params['role']);
+
+        if (
+            ! $this->canManageRole($agentInstance ? $agentInstance->getSupportRole() : null)
+            || ! $this->canManageRole($requestedRole)
+        ) {
+            return $this->roleNotAllowedResponse();
         }
 
         // Agent Profile upload validation
@@ -499,5 +513,19 @@ class Agents extends AbstractController
             'message' => 'Agent removed successfully.',
             'agent'   => $user, 
         ]);
+    }
+
+    // Support roles are ordered by rank (1: owner, 2: admin, 3: agent), nobody can manage a role above their own
+    private function canManageRole(?CoreBundleEntity\SupportRole $role): bool
+    {
+        return empty($role) || $role->getId() >= $this->getUser()->getCurrentInstance()->getSupportRole()->getId();
+    }
+
+    private function roleNotAllowedResponse(): JsonResponse
+    {
+        return new JsonResponse([
+            'success' => false,
+            'message' => 'You are not allowed to manage an agent with this role.',
+        ], Response::HTTP_FORBIDDEN);
     }
 }
